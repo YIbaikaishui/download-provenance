@@ -6,6 +6,16 @@ import {
   type StorageAdapter,
 } from '../shared/storage';
 import { extractDomain } from '../shared/search';
+import {
+  hasOriginAccess,
+  type PermissionsApiLike,
+} from '../shared/permissions';
+import {
+  buildToastMessage,
+  showDownloadToast,
+  TOAST_DURATION_MS,
+  TOAST_ELEMENT_ID,
+} from '../shared/toast';
 import type { ProvenanceRecord } from '../shared/types';
 
 export interface DownloadItemLike {
@@ -40,9 +50,12 @@ export interface ChromeApiLike {
   scripting: {
     executeScript(details: {
       target: { tabId: number };
-      func: () => unknown;
+      func: (...args: never[]) => unknown;
+      args?: unknown[];
     }): Promise<Array<{ result?: unknown }> | undefined>;
   };
+  /** Optional so mocks without the permissions API degrade to "not granted". */
+  permissions?: PermissionsApiLike;
   downloads: {
     onCreated: { addListener(cb: (item: DownloadItemLike) => void): void };
     onChanged: { addListener(cb: (delta: DownloadDeltaLike) => void): void };
@@ -87,13 +100,15 @@ export async function getActiveTab(
 
 /**
  * Read the current page's selected text or meta description. Restricted
- * pages (chrome://, about:, …) and any injection failure degrade to ''.
+ * pages (chrome://, about:, …), a missing `<all_urls>` grant and any
+ * injection failure degrade to ''.
  */
 export async function readPageContext(
   chromeApi: ChromeApiLike,
   tab: TabLike | undefined,
 ): Promise<string> {
   if (!tab || typeof tab.id !== 'number' || isRestrictedUrl(tab.url)) return '';
+  if (!(await hasOriginAccess(chromeApi.permissions))) return '';
   try {
     const results = await chromeApi.scripting.executeScript({
       target: { tabId: tab.id },
@@ -111,6 +126,34 @@ export async function readPageContext(
     return typeof value === 'string' ? value : '';
   } catch {
     return '';
+  }
+}
+
+/**
+ * Inject the one-shot "已记录来源" toast into the source tab. Skipped
+ * silently when the tab cannot be scripted or `<all_urls>` was not granted.
+ * Returns whether the injection was attempted successfully.
+ */
+export async function showToastForRecord(
+  chromeApi: ChromeApiLike,
+  tab: TabLike | undefined,
+  record: Pick<ProvenanceRecord, 'filename' | 'domain'>,
+): Promise<boolean> {
+  if (!tab || typeof tab.id !== 'number' || isRestrictedUrl(tab.url)) return false;
+  if (!(await hasOriginAccess(chromeApi.permissions))) return false;
+  try {
+    await chromeApi.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: showDownloadToast,
+      args: [
+        buildToastMessage(record.filename, record.domain),
+        TOAST_DURATION_MS,
+        TOAST_ELEMENT_ID,
+      ],
+    });
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -155,7 +198,9 @@ export async function handleDownloadCreated(
   };
 
   const records = await addRecord(adapter, record);
-  return records.find((r) => r.id === record.id) ?? null;
+  const saved = records.find((r) => r.id === record.id) ?? null;
+  if (saved) await showToastForRecord(chromeApi, tab, saved);
+  return saved;
 }
 
 export async function handleDownloadChanged(

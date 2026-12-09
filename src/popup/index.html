@@ -1,25 +1,29 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Download Provenance</title>
+    <title>下载溯源 Download Provenance</title>
   </head>
   <body>
     <header>
+      <div id="permission" class="permission" hidden>
+        <span id="permission-text"></span>
+        <button id="permission-button" type="button" hidden>开启页面内提示</button>
+      </div>
       <input
         id="search"
         type="search"
-        placeholder="Search filename, site, title, note or tag…"
+        placeholder="搜索文件名、网站、标题、备注或标签…"
         autocomplete="off"
         spellcheck="false"
       />
-      <div id="chips" class="chips" aria-label="Filter by domain"></div>
+      <div id="chips" class="chips" aria-label="按域名筛选"></div>
     </header>
     <main id="list" aria-live="polite"></main>
     <footer>
-      <button id="export" type="button">Export JSON</button>
-      <button id="import" type="button">Import JSON</button>
+      <button id="export" type="button">导出 JSON</button>
+      <button id="import" type="button">导入 JSON</button>
       <span id="status"></span>
       <input id="file" type="file" accept="application/json,.json" hidden />
     </footer>

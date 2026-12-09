@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "description": "Remember where every download came from: source page, title, snippet, notes and tags.",
   "permissions": ["downloads", "storage", "tabs", "activeTab", "scripting"],
+  "optional_host_permissions": ["<all_urls>"],
   "background": {
     "service_worker": "background.js",
     "type": "module"

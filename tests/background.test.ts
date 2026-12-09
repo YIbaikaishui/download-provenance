@@ -5,11 +5,18 @@ import {
   isRestrictedUrl,
   readPageContext,
   setupBackground,
+  showToastForRecord,
   type ChromeApiLike,
   type DownloadDeltaLike,
   type DownloadItemLike,
   type TabLike,
 } from '../src/background/index';
+import {
+  TOAST_DURATION_MS,
+  TOAST_ELEMENT_ID,
+  showDownloadToast,
+} from '../src/shared/toast';
+import { ALL_URLS_ORIGIN } from '../src/shared/permissions';
 import {
   addRecord,
   createMemoryStorage,
@@ -20,21 +27,38 @@ import type { ProvenanceRecord } from '../src/shared/types';
 interface MockOptions {
   tab?: TabLike;
   snippet?: string | Error | null;
+  granted?: boolean;
+  toastError?: Error;
 }
+
+type ExecuteDetails = Parameters<ChromeApiLike['scripting']['executeScript']>[0];
 
 function createMockChrome(options: MockOptions = {}) {
   const createdListeners: Array<(item: DownloadItemLike) => void> = [];
   const changedListeners: Array<(delta: DownloadDeltaLike) => void> = [];
 
   const query = vi.fn(async () => (options.tab ? [options.tab] : []));
-  const executeScript = vi.fn(async () => {
-    if (options.snippet instanceof Error) throw options.snippet;
-    return [{ result: options.snippet ?? '' }];
-  });
+  const contains = vi.fn(
+    async (_permissions: { origins?: string[] }): Promise<boolean> =>
+      options.granted ?? true,
+  );
+  const executeScript = vi.fn(
+    async (
+      details: ExecuteDetails,
+    ): Promise<Array<{ result?: unknown }> | undefined> => {
+      if (details.args) {
+        if (options.toastError) throw options.toastError;
+        return [{ result: undefined }];
+      }
+      if (options.snippet instanceof Error) throw options.snippet;
+      return [{ result: options.snippet ?? '' }];
+    },
+  );
 
   const api: ChromeApiLike = {
     tabs: { query },
     scripting: { executeScript },
+    permissions: { contains },
     downloads: {
       onCreated: {
         addListener: (cb) => {
@@ -49,7 +73,21 @@ function createMockChrome(options: MockOptions = {}) {
     },
   };
 
-  return { api, createdListeners, changedListeners, query, executeScript };
+  const snippetCalls = () =>
+    executeScript.mock.calls.filter(([details]) => !details.args);
+  const toastCalls = () =>
+    executeScript.mock.calls.filter(([details]) => Boolean(details.args));
+
+  return {
+    api,
+    createdListeners,
+    changedListeners,
+    query,
+    contains,
+    executeScript,
+    snippetCalls,
+    toastCalls,
+  };
 }
 
 function makeRecord(overrides: Partial<ProvenanceRecord> = {}): ProvenanceRecord {
@@ -169,7 +207,75 @@ describe('handleDownloadCreated', () => {
 
     expect(record).not.toBeNull();
     expect(record?.contextSnippet).toBe('');
-    expect(mock.executeScript).toHaveBeenCalledTimes(1);
+    expect(mock.snippetCalls()).toHaveLength(1);
+    expect(mock.toastCalls()).toHaveLength(1);
+  });
+
+  it('injects the page toast with the saved record message when granted', async () => {
+    const adapter = createMemoryStorage();
+    const mock = createMockChrome({
+      tab: { id: 7, url: 'https://www.acme.com/billing', title: 'Billing' },
+      snippet: '账单页面',
+      granted: true,
+    });
+
+    await handleDownloadCreated(mock.api, adapter, {
+      id: 70,
+      url: 'https://cdn.acme.com/files/invoice.pdf',
+      filename: 'invoice.pdf',
+    });
+
+    expect(mock.contains).toHaveBeenCalledWith({ origins: [ALL_URLS_ORIGIN] });
+    const [details] = mock.toastCalls()[0];
+    expect(details.func).toBe(showDownloadToast);
+    expect(details.target).toEqual({ tabId: 7 });
+    expect(details.args).toEqual([
+      '已记录来源 · invoice.pdf ← acme.com',
+      TOAST_DURATION_MS,
+      TOAST_ELEMENT_ID,
+    ]);
+  });
+
+  it('skips snippet and toast when <all_urls> is not granted', async () => {
+    const adapter = createMemoryStorage();
+    const mock = createMockChrome({
+      tab: { id: 8, url: 'https://acme.com/page', title: 'Acme' },
+      snippet: 'should not be used',
+      granted: false,
+    });
+
+    const record = await handleDownloadCreated(mock.api, adapter, {
+      id: 80,
+      url: 'https://acme.com/f.pdf',
+      filename: 'f.pdf',
+    });
+
+    expect(record).not.toBeNull();
+    expect(record?.contextSnippet).toBe('');
+    expect(record?.pageUrl).toBe('https://acme.com/page');
+    expect(mock.contains).toHaveBeenCalledWith({ origins: [ALL_URLS_ORIGIN] });
+    expect(mock.executeScript).not.toHaveBeenCalled();
+  });
+
+  it('still saves the record when the toast injection fails', async () => {
+    const adapter = createMemoryStorage();
+    const mock = createMockChrome({
+      tab: { id: 9, url: 'https://acme.com/page', title: 'Acme' },
+      snippet: '页面摘要',
+      granted: true,
+      toastError: new Error('The tab was closed'),
+    });
+
+    const record = await handleDownloadCreated(mock.api, adapter, {
+      id: 90,
+      url: 'https://acme.com/g.pdf',
+      filename: 'g.pdf',
+    });
+
+    expect(record).not.toBeNull();
+    expect(record?.contextSnippet).toBe('页面摘要');
+    expect(mock.toastCalls()).toHaveLength(1);
+    expect(await getRecords(adapter)).toHaveLength(1);
   });
 
   it('prefers finalUrl and derives a filename from it when missing', async () => {
@@ -272,6 +378,61 @@ describe('readPageContext', () => {
       await readPageContext(mock.api, { id: 2, url: 'chrome://extensions' }),
     ).toBe('');
     expect(mock.executeScript).not.toHaveBeenCalled();
+  });
+
+  it('returns empty without injecting when <all_urls> is not granted', async () => {
+    const mock = createMockChrome({ snippet: 'nope', granted: false });
+    expect(
+      await readPageContext(mock.api, { id: 4, url: 'https://acme.com/a' }),
+    ).toBe('');
+    expect(mock.contains).toHaveBeenCalledWith({ origins: [ALL_URLS_ORIGIN] });
+    expect(mock.executeScript).not.toHaveBeenCalled();
+  });
+});
+
+describe('showToastForRecord', () => {
+  const record = { filename: 'invoice.pdf', domain: 'acme.com' };
+
+  it('skips restricted pages and missing tabs', async () => {
+    const mock = createMockChrome();
+    expect(await showToastForRecord(mock.api, undefined, record)).toBe(false);
+    expect(
+      await showToastForRecord(
+        mock.api,
+        { id: 1, url: 'file:///tmp/a.pdf' },
+        record,
+      ),
+    ).toBe(false);
+    expect(mock.executeScript).not.toHaveBeenCalled();
+  });
+
+  it('skips injection when <all_urls> is not granted', async () => {
+    const mock = createMockChrome({ granted: false });
+    expect(
+      await showToastForRecord(mock.api, { id: 2, url: 'https://acme.com' }, record),
+    ).toBe(false);
+    expect(mock.contains).toHaveBeenCalledWith({ origins: [ALL_URLS_ORIGIN] });
+    expect(mock.executeScript).not.toHaveBeenCalled();
+  });
+
+  it('injects the toast and reports success when granted', async () => {
+    const mock = createMockChrome({ granted: true });
+    expect(
+      await showToastForRecord(mock.api, { id: 3, url: 'https://acme.com' }, record),
+    ).toBe(true);
+    const [details] = mock.toastCalls()[0];
+    expect(details.func).toBe(showDownloadToast);
+    expect(details.args?.[0]).toBe('已记录来源 · invoice.pdf ← acme.com');
+  });
+
+  it('reports failure when the injection throws', async () => {
+    const mock = createMockChrome({
+      granted: true,
+      toastError: new Error('Cannot access contents of the page'),
+    });
+    expect(
+      await showToastForRecord(mock.api, { id: 3, url: 'https://acme.com' }, record),
+    ).toBe(false);
   });
 });
 

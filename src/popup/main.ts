@@ -1,5 +1,6 @@
 import './style.css';
 import { formatBytes, relativeTime } from '../shared/format';
+import { ALL_URLS_ORIGIN, hasOriginAccess } from '../shared/permissions';
 import { countDomains, filterRecords, topDomains } from '../shared/search';
 import {
   createChromeStorage,
@@ -20,6 +21,13 @@ const exportBtn = document.getElementById('export') as HTMLButtonElement;
 const importBtn = document.getElementById('import') as HTMLButtonElement;
 const fileInput = document.getElementById('file') as HTMLInputElement;
 const statusEl = document.getElementById('status') as HTMLSpanElement;
+const permissionEl = document.getElementById('permission') as HTMLDivElement;
+const permissionTextEl = document.getElementById(
+  'permission-text',
+) as HTMLSpanElement;
+const permissionButton = document.getElementById(
+  'permission-button',
+) as HTMLButtonElement;
 
 let records: ProvenanceRecord[] = [];
 let query = '';
@@ -53,6 +61,33 @@ function setStatus(text: string): void {
   statusEl.textContent = text;
 }
 
+function renderPermission(granted: boolean): void {
+  permissionEl.hidden = false;
+  permissionEl.classList.toggle('granted', granted);
+  permissionButton.hidden = granted;
+  permissionTextEl.textContent = granted
+    ? '页面内提示已开启'
+    : '页面内提示未开启，下载时网页右下角不会出现提示。';
+}
+
+async function refreshPermission(): Promise<void> {
+  renderPermission(await hasOriginAccess(chrome.permissions));
+}
+
+async function requestPermission(): Promise<void> {
+  try {
+    const granted = await chrome.permissions.request({
+      origins: [ALL_URLS_ORIGIN],
+    });
+    renderPermission(granted);
+    setStatus(
+      granted ? '页面内提示已开启' : '未获得授权，页面内提示保持关闭',
+    );
+  } catch {
+    setStatus('无法请求授权，请在扩展设置中开启');
+  }
+}
+
 async function load(): Promise<void> {
   records = await getRecords(adapter);
   render();
@@ -66,7 +101,7 @@ function render(): void {
 function renderChips(): void {
   chipsEl.replaceChildren();
 
-  const all = el('button', 'chip', 'All');
+  const all = el('button', 'chip', '全部');
   all.type = 'button';
   if (domainFilter === null) all.classList.add('active');
   all.addEventListener('click', () => {
@@ -103,8 +138,8 @@ function renderList(): void {
         'div',
         'empty',
         records.length === 0
-          ? 'No downloads recorded yet. Download a file and it will appear here with its source page.'
-          : 'No downloads match this search.',
+          ? '还没有记录任何下载。下载一个文件后，它会连同来源页面一起出现在这里。'
+          : '没有找到符合当前搜索的下载记录。',
       ),
     );
     return;
@@ -120,8 +155,8 @@ function renderRow(record: ProvenanceRecord): HTMLElement {
 
   const top = el('div', 'row-top');
   top.append(
-    el('div', 'filename', record.filename || '(unnamed file)'),
-    el('span', 'domain', record.domain || 'unknown'),
+    el('div', 'filename', record.filename || '(未命名文件)'),
+    el('span', 'domain', record.domain || '未知来源'),
     el('span', 'time', relativeTime(record.createdAt)),
   );
   card.append(top);
@@ -130,7 +165,9 @@ function renderRow(record: ProvenanceRecord): HTMLElement {
 
   const notePreview =
     record.note ||
-    (record.fileSize ? `${formatBytes(record.fileSize)} · ${record.mime || 'unknown type'}` : '');
+    (record.fileSize
+      ? `${formatBytes(record.fileSize)} · ${record.mime || '未知类型'}`
+      : '');
   if (notePreview) card.append(el('div', 'note', notePreview));
 
   if (record.tags.length > 0) {
@@ -141,15 +178,15 @@ function renderRow(record: ProvenanceRecord): HTMLElement {
 
   const actions = el('div', 'actions');
   actions.append(
-    actionButton('Open Source', () => openSource(record), {
+    actionButton('打开来源页', () => openSource(record), {
       disabled: !record.pageUrl,
     }),
-    actionButton('Show File', () => showFile(record)),
-    actionButton('Edit Note / Tags', () => {
+    actionButton('打开文件位置', () => showFile(record)),
+    actionButton('备注与标签', () => {
       editingId = record.id;
       render();
     }),
-    actionButton('Delete', () => void remove(record), { danger: true }),
+    actionButton('删除', () => void remove(record), { danger: true }),
   );
   card.append(actions);
   return card;
@@ -159,18 +196,18 @@ function renderEditor(record: ProvenanceRecord): HTMLElement {
   const card = el('div', 'record');
   const form = el('div', 'editor');
 
-  const noteLabel = el('label', undefined, 'Note');
+  const noteLabel = el('label', undefined, '备注');
   const noteInput = el('input');
   noteInput.type = 'text';
   noteInput.value = record.note;
-  noteInput.placeholder = 'Why did you download this?';
+  noteInput.placeholder = '为什么下载它？（例如：报销凭证）';
   noteLabel.htmlFor = 'note-editor';
 
-  const tagsLabel = el('label', undefined, 'Tags (comma separated)');
+  const tagsLabel = el('label', undefined, '标签（用英文逗号分隔）');
   const tagsInput = el('input');
   tagsInput.type = 'text';
   tagsInput.value = record.tags.join(', ');
-  tagsInput.placeholder = 'invoice, design, reference';
+  tagsInput.placeholder = '发票, 设计, 参考';
 
   const save = async (): Promise<void> => {
     const tags = tagsInput.value
@@ -183,7 +220,7 @@ function renderEditor(record: ProvenanceRecord): HTMLElement {
     });
     editingId = null;
     await load();
-    setStatus('Saved');
+    setStatus('已保存');
   };
 
   const cancel = (): void => {
@@ -204,8 +241,8 @@ function renderEditor(record: ProvenanceRecord): HTMLElement {
 
   const actions = el('div', 'actions');
   actions.append(
-    actionButton('Save', () => void save()),
-    actionButton('Cancel', cancel),
+    actionButton('保存', () => void save()),
+    actionButton('取消', cancel),
   );
 
   form.append(noteLabel, noteInput, tagsLabel, tagsInput, actions);
@@ -216,7 +253,7 @@ function renderEditor(record: ProvenanceRecord): HTMLElement {
 function openSource(record: ProvenanceRecord): void {
   if (!record.pageUrl) return;
   chrome.tabs.create({ url: record.pageUrl }, () => {
-    if (chrome.runtime.lastError) setStatus('Could not open source page');
+    if (chrome.runtime.lastError) setStatus('无法打开来源页');
   });
 }
 
@@ -224,14 +261,14 @@ function showFile(record: ProvenanceRecord): void {
   try {
     chrome.downloads.show(record.downloadId);
   } catch {
-    setStatus('Could not show file (it may have been moved)');
+    setStatus('无法定位文件（文件可能已被移动）');
   }
 }
 
 async function remove(record: ProvenanceRecord): Promise<void> {
   await deleteRecord(adapter, record.id);
   await load();
-  setStatus('Deleted');
+  setStatus('已删除');
 }
 
 function exportJson(): void {
@@ -246,7 +283,7 @@ function exportJson(): void {
     .slice(0, 10)}.json`;
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  setStatus(`Exported ${records.length} record${records.length === 1 ? '' : 's'}`);
+  setStatus(`已导出 ${records.length} 条记录`);
 }
 
 async function importJson(file: File): Promise<void> {
@@ -256,15 +293,15 @@ async function importJson(file: File): Promise<void> {
       ? parsed.filter(isProvenanceRecord)
       : [];
     if (incoming.length === 0) {
-      setStatus('Import failed: no valid records in file');
+      setStatus('导入失败：文件中没有有效的记录');
       return;
     }
     records = await mergeRecords(adapter, incoming);
     editingId = null;
     render();
-    setStatus(`Imported ${incoming.length} record${incoming.length === 1 ? '' : 's'}`);
+    setStatus(`已导入 ${incoming.length} 条记录`);
   } catch {
-    setStatus('Import failed: invalid JSON');
+    setStatus('导入失败：JSON 格式不正确');
   } finally {
     fileInput.value = '';
   }
@@ -273,6 +310,10 @@ async function importJson(file: File): Promise<void> {
 searchEl.addEventListener('input', () => {
   query = searchEl.value;
   renderList();
+});
+
+permissionButton.addEventListener('click', () => {
+  void requestPermission();
 });
 
 exportBtn.addEventListener('click', exportJson);
@@ -288,5 +329,6 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === 'local' && changes.provenance_records) void load();
 });
 
+void refreshPermission();
 void load();
 searchEl.focus();
