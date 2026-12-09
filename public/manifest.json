@@ -1,10 +1,18 @@
 {
   "manifest_version": 3,
   "name": "下载溯源 Download Provenance",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "description": "记住每个下载文件从哪来：来源页、标题、摘要、备注与标签，全部只存在本地。",
-  "permissions": ["downloads", "storage", "tabs", "activeTab", "scripting"],
-  "optional_host_permissions": ["<all_urls>"],
+  "permissions": [
+    "downloads",
+    "storage",
+    "tabs",
+    "activeTab",
+    "scripting"
+  ],
+  "optional_host_permissions": [
+    "<all_urls>"
+  ],
   "background": {
     "service_worker": "background.js",
     "type": "module"
