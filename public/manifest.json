@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Download Provenance",
+  "version": "0.1.0",
+  "description": "Remember where every download came from: source page, title, snippet, notes and tags.",
+  "permissions": ["downloads", "storage", "tabs", "activeTab", "scripting"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Download Provenance",
+    "default_popup": "popup/index.html"
+  }
+}

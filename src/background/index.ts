@@ -1,0 +1,201 @@
+import {
+  addRecord,
+  createChromeStorage,
+  getRecords,
+  saveRecords,
+  type StorageAdapter,
+} from '../shared/storage';
+import { extractDomain } from '../shared/search';
+import type { ProvenanceRecord } from '../shared/types';
+
+export interface DownloadItemLike {
+  id: number;
+  url?: string;
+  finalUrl?: string;
+  filename?: string;
+  mime?: string;
+  totalBytes?: number;
+  referrer?: string;
+  startTime?: string;
+}
+
+export interface DownloadDeltaLike {
+  id: number;
+  filename?: { current?: string; previous?: string };
+  fileSize?: { current?: number; previous?: number };
+  mime?: { current?: string; previous?: string };
+}
+
+export interface TabLike {
+  id?: number;
+  url?: string;
+  title?: string;
+}
+
+/** Minimal surface of the chrome APIs used here, so tests can inject a mock. */
+export interface ChromeApiLike {
+  tabs: {
+    query(info: Record<string, unknown>): Promise<TabLike[]>;
+  };
+  scripting: {
+    executeScript(details: {
+      target: { tabId: number };
+      func: () => unknown;
+    }): Promise<Array<{ result?: unknown }> | undefined>;
+  };
+  downloads: {
+    onCreated: { addListener(cb: (item: DownloadItemLike) => void): void };
+    onChanged: { addListener(cb: (delta: DownloadDeltaLike) => void): void };
+  };
+}
+
+const RESTRICTED_PREFIX = /^(chrome|edge|about|devtools|view-source|chrome-extension|moz-extension|file):/i;
+
+export function isRestrictedUrl(url: string | undefined | null): boolean {
+  if (!url) return true;
+  return RESTRICTED_PREFIX.test(url);
+}
+
+function makeId(): string {
+  return `rec_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function filenameFromUrl(url: string): string {
+  if (!url) return '';
+  try {
+    const parsed = new URL(url);
+    const last = parsed.pathname.split('/').filter(Boolean).pop() ?? '';
+    return decodeURIComponent(last);
+  } catch {
+    return '';
+  }
+}
+
+export async function getActiveTab(
+  chromeApi: ChromeApiLike,
+): Promise<TabLike | undefined> {
+  try {
+    const tabs = await chromeApi.tabs.query({
+      active: true,
+      lastFocusedWindow: true,
+    });
+    return tabs?.[0];
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Read the current page's selected text or meta description. Restricted
+ * pages (chrome://, about:, …) and any injection failure degrade to ''.
+ */
+export async function readPageContext(
+  chromeApi: ChromeApiLike,
+  tab: TabLike | undefined,
+): Promise<string> {
+  if (!tab || typeof tab.id !== 'number' || isRestrictedUrl(tab.url)) return '';
+  try {
+    const results = await chromeApi.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => {
+        const selected = (window.getSelection()?.toString() ?? '').trim();
+        const description = (
+          document
+            .querySelector('meta[name="description"]')
+            ?.getAttribute('content') ?? ''
+        ).trim();
+        return (selected || description).slice(0, 280);
+      },
+    });
+    const value = results?.[0]?.result;
+    return typeof value === 'string' ? value : '';
+  } catch {
+    return '';
+  }
+}
+
+export async function handleDownloadCreated(
+  chromeApi: ChromeApiLike,
+  adapter: StorageAdapter,
+  item: DownloadItemLike,
+  now: number = Date.now(),
+): Promise<ProvenanceRecord | null> {
+  if (!item || typeof item.id !== 'number') return null;
+
+  // onCreated can fire more than once for the same download (e.g. retries).
+  const existing = await getRecords(adapter);
+  if (existing.some((record) => record.downloadId === item.id)) return null;
+
+  const tab = await getActiveTab(chromeApi);
+  const downloadUrl = item.finalUrl || item.url || '';
+  const tabUrl = tab?.url && !isRestrictedUrl(tab.url) ? tab.url : '';
+  const pageUrl = tabUrl || item.referrer || '';
+  const contextSnippet = await readPageContext(chromeApi, tab);
+
+  const record: ProvenanceRecord = {
+    id: makeId(),
+    downloadId: item.id,
+    filename: item.filename || filenameFromUrl(downloadUrl),
+    downloadUrl,
+    pageUrl,
+    pageTitle: tabUrl ? tab?.title ?? '' : '',
+    contextSnippet,
+    domain:
+      extractDomain(pageUrl) ||
+      extractDomain(downloadUrl) ||
+      extractDomain(item.referrer),
+    mime: item.mime ?? '',
+    fileSize:
+      typeof item.totalBytes === 'number' && item.totalBytes > 0
+        ? item.totalBytes
+        : 0,
+    createdAt: now,
+    note: '',
+    tags: [],
+  };
+
+  const records = await addRecord(adapter, record);
+  return records.find((r) => r.id === record.id) ?? null;
+}
+
+export async function handleDownloadChanged(
+  adapter: StorageAdapter,
+  delta: DownloadDeltaLike,
+): Promise<ProvenanceRecord | null> {
+  if (!delta || typeof delta.id !== 'number') return null;
+
+  const patch: Partial<ProvenanceRecord> = {};
+  if (delta.filename?.current) patch.filename = String(delta.filename.current);
+  if (typeof delta.fileSize?.current === 'number') {
+    patch.fileSize = delta.fileSize.current;
+  }
+  if (delta.mime?.current) patch.mime = String(delta.mime.current);
+  if (Object.keys(patch).length === 0) return null;
+
+  const records = await getRecords(adapter);
+  const index = records.findIndex((r) => r.downloadId === delta.id);
+  if (index === -1) return null;
+
+  const updated: ProvenanceRecord = { ...records[index], ...patch };
+  records[index] = updated;
+  await saveRecords(adapter, records);
+  return updated;
+}
+
+/** Wire the listeners. Every handler swallows its own errors. */
+export function setupBackground(
+  chromeApi: ChromeApiLike,
+  adapter: StorageAdapter,
+): void {
+  chromeApi.downloads.onCreated.addListener((item) => {
+    void handleDownloadCreated(chromeApi, adapter, item).catch(() => undefined);
+  });
+  chromeApi.downloads.onChanged.addListener((delta) => {
+    void handleDownloadChanged(adapter, delta).catch(() => undefined);
+  });
+}
+
+// Service worker entry: register the real listeners when running in Chrome.
+if (typeof chrome !== 'undefined' && chrome.downloads?.onCreated) {
+  setupBackground(chrome as unknown as ChromeApiLike, createChromeStorage());
+}

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Download Provenance</title>
+  </head>
+  <body>
+    <header>
+      <input
+        id="search"
+        type="search"
+        placeholder="Search filename, site, title, note or tag…"
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <div id="chips" class="chips" aria-label="Filter by domain"></div>
+    </header>
+    <main id="list" aria-live="polite"></main>
+    <footer>
+      <button id="export" type="button">Export JSON</button>
+      <button id="import" type="button">Import JSON</button>
+      <span id="status"></span>
+      <input id="file" type="file" accept="application/json,.json" hidden />
+    </footer>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
