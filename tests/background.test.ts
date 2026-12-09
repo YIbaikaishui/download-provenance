@@ -2,13 +2,17 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   handleDownloadChanged,
   handleDownloadCreated,
+  handleRuntimeMessage,
   isRestrictedUrl,
+  openRecordsPage,
   readPageContext,
   setupBackground,
   showToastForRecord,
   type ChromeApiLike,
+  type CreateTabInfo,
   type DownloadDeltaLike,
   type DownloadItemLike,
+  type MessageListener,
   type TabLike,
 } from '../src/background/index';
 import {
@@ -16,6 +20,10 @@ import {
   TOAST_ELEMENT_ID,
   showDownloadToast,
 } from '../src/shared/toast';
+import {
+  OPEN_RECORDS_MESSAGE_TYPE,
+  RECORDS_PAGE_PATH,
+} from '../src/shared/messages';
 import { ALL_URLS_ORIGIN } from '../src/shared/permissions';
 import {
   addRecord,
@@ -38,6 +46,18 @@ function createMockChrome(options: MockOptions = {}) {
   const changedListeners: Array<(delta: DownloadDeltaLike) => void> = [];
 
   const query = vi.fn(async () => (options.tab ? [options.tab] : []));
+  const createTab = vi.fn(
+    async (info: CreateTabInfo): Promise<TabLike> => ({
+      id: 100,
+      url: info.url,
+      windowId: 7,
+    }),
+  );
+  const windowUpdate = vi.fn(
+    async (_windowId: number, _info: { focused?: boolean }): Promise<void> =>
+      undefined,
+  );
+  const messageListeners: MessageListener[] = [];
   const contains = vi.fn(
     async (_permissions: { origins?: string[] }): Promise<boolean> =>
       options.granted ?? true,
@@ -56,9 +76,18 @@ function createMockChrome(options: MockOptions = {}) {
   );
 
   const api: ChromeApiLike = {
-    tabs: { query },
+    tabs: { query, create: createTab },
     scripting: { executeScript },
     permissions: { contains },
+    runtime: {
+      getURL: (path: string) => `chrome-extension://test/${path}`,
+      onMessage: {
+        addListener: (cb) => {
+          messageListeners.push(cb);
+        },
+      },
+    },
+    windows: { update: windowUpdate },
     downloads: {
       onCreated: {
         addListener: (cb) => {
@@ -82,7 +111,10 @@ function createMockChrome(options: MockOptions = {}) {
     api,
     createdListeners,
     changedListeners,
+    messageListeners,
     query,
+    createTab,
+    windowUpdate,
     contains,
     executeScript,
     snippetCalls,
@@ -469,5 +501,85 @@ describe('setupBackground', () => {
     const [record] = await getRecords(adapter);
     expect(record.pageUrl).toBe('https://acme.com/page');
     expect(record.contextSnippet).toBe('page context');
+  });
+
+  it('registers the toast message listener', () => {
+    const mock = createMockChrome();
+    setupBackground(mock.api, createMemoryStorage());
+    expect(mock.messageListeners).toHaveLength(1);
+  });
+});
+
+describe('records entry message flow', () => {
+  it('opens the full records page in an active tab and focuses its window', async () => {
+    const mock = createMockChrome();
+
+    expect(
+      await handleRuntimeMessage(mock.api, {
+        type: OPEN_RECORDS_MESSAGE_TYPE,
+      }),
+    ).toBe(true);
+
+    expect(mock.createTab).toHaveBeenCalledTimes(1);
+    expect(mock.createTab).toHaveBeenCalledWith({
+      url: `chrome-extension://test/${RECORDS_PAGE_PATH}`,
+      active: true,
+    });
+    expect(mock.windowUpdate).toHaveBeenCalledWith(7, { focused: true });
+  });
+
+  it('ignores unrelated, malformed or foreign messages', async () => {
+    const mock = createMockChrome();
+
+    for (const message of [
+      { type: 'something-else' },
+      'open-records',
+      null,
+      undefined,
+      42,
+    ]) {
+      await handleRuntimeMessage(mock.api, message);
+    }
+
+    expect(mock.createTab).not.toHaveBeenCalled();
+  });
+
+  it('ignores a message whose type merely contains the constant', async () => {
+    const mock = createMockChrome();
+    expect(
+      await handleRuntimeMessage(mock.api, {
+        type: `${OPEN_RECORDS_MESSAGE_TYPE}-evil`,
+      }),
+    ).toBe(false);
+    expect(mock.createTab).not.toHaveBeenCalled();
+  });
+
+  it('degrades to false when tab creation fails or is unavailable', async () => {
+    const failing = createMockChrome();
+    failing.createTab.mockRejectedValueOnce(new Error('tabs unavailable'));
+    expect(
+      await handleRuntimeMessage(failing.api, {
+        type: OPEN_RECORDS_MESSAGE_TYPE,
+      }),
+    ).toBe(false);
+
+    const apiWithoutCreate = { ...createMockChrome().api };
+    delete (apiWithoutCreate.tabs as { create?: unknown }).create;
+    expect(
+      await openRecordsPage(apiWithoutCreate as ChromeApiLike),
+    ).toBe(false);
+  });
+
+  it('opens the records page from the registered listener', async () => {
+    const mock = createMockChrome();
+    setupBackground(mock.api, createMemoryStorage());
+
+    for (const listener of mock.messageListeners) {
+      listener({ type: OPEN_RECORDS_MESSAGE_TYPE });
+    }
+
+    await vi.waitFor(() => {
+      expect(mock.createTab).toHaveBeenCalledTimes(1);
+    });
   });
 });

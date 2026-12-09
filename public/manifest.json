@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Download Provenance",
+  "name": "下载溯源 Download Provenance",
   "version": "0.1.0",
-  "description": "Remember where every download came from: source page, title, snippet, notes and tags.",
+  "description": "记住每个下载文件从哪来：来源页、标题、摘要、备注与标签，全部只存在本地。",
   "permissions": ["downloads", "storage", "tabs", "activeTab", "scripting"],
   "optional_host_permissions": ["<all_urls>"],
   "background": {
@@ -10,7 +10,28 @@
     "type": "module"
   },
   "action": {
-    "default_title": "Download Provenance",
-    "default_popup": "popup/index.html"
+    "default_title": "下载溯源",
+    "default_popup": "popup/index.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+D",
+        "mac": "Alt+Shift+D"
+      },
+      "description": "打开下载溯源弹窗"
+    }
   }
 }

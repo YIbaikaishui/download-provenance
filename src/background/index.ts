@@ -16,6 +16,10 @@ import {
   TOAST_DURATION_MS,
   TOAST_ELEMENT_ID,
 } from '../shared/toast';
+import {
+  isOpenRecordsMessage,
+  RECORDS_PAGE_PATH,
+} from '../shared/messages';
 import type { ProvenanceRecord } from '../shared/types';
 
 export interface DownloadItemLike {
@@ -40,12 +44,26 @@ export interface TabLike {
   id?: number;
   url?: string;
   title?: string;
+  windowId?: number;
+}
+
+export interface CreateTabInfo {
+  url?: string;
+  active?: boolean;
+}
+
+export interface MessageListener {
+  (message: unknown): boolean | void;
 }
 
 /** Minimal surface of the chrome APIs used here, so tests can inject a mock. */
 export interface ChromeApiLike {
   tabs: {
     query(info: Record<string, unknown>): Promise<TabLike[]>;
+    /** Optional so record-only mocks keep working; used by the records entry. */
+    create?(
+      info: CreateTabInfo,
+    ): Promise<TabLike | undefined> | undefined;
   };
   scripting: {
     executeScript(details: {
@@ -56,6 +74,13 @@ export interface ChromeApiLike {
   };
   /** Optional so mocks without the permissions API degrade to "not granted". */
   permissions?: PermissionsApiLike;
+  runtime?: {
+    getURL?(path: string): string;
+    onMessage?: { addListener(cb: MessageListener): void };
+  };
+  windows?: {
+    update?(windowId: number, info: { focused?: boolean }): Promise<unknown> | undefined;
+  };
   downloads: {
     onCreated: { addListener(cb: (item: DownloadItemLike) => void): void };
     onChanged: { addListener(cb: (delta: DownloadDeltaLike) => void): void };
@@ -227,6 +252,44 @@ export async function handleDownloadChanged(
   return updated;
 }
 
+/**
+ * Open the full records page in a new tab and bring the window it lands in to
+ * the front. Called when the toast's "查看记录" button sends its message.
+ * Returns whether a tab was created (missing API or an error degrades to false).
+ */
+export async function openRecordsPage(
+  chromeApi: ChromeApiLike,
+): Promise<boolean> {
+  if (typeof chromeApi.tabs.create !== 'function') return false;
+  try {
+    const url = chromeApi.runtime?.getURL?.(RECORDS_PAGE_PATH) ?? RECORDS_PAGE_PATH;
+    const tab = await chromeApi.tabs.create({ url, active: true });
+    if (
+      tab &&
+      typeof tab.windowId === 'number' &&
+      typeof chromeApi.windows?.update === 'function'
+    ) {
+      try {
+        await chromeApi.windows.update(tab.windowId, { focused: true });
+      } catch {
+        // The tab is already active; window focus is a best-effort extra.
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Handle messages from the in-page toast; ignore everything else. */
+export async function handleRuntimeMessage(
+  chromeApi: ChromeApiLike,
+  message: unknown,
+): Promise<boolean> {
+  if (!isOpenRecordsMessage(message)) return false;
+  return openRecordsPage(chromeApi);
+}
+
 /** Wire the listeners. Every handler swallows its own errors. */
 export function setupBackground(
   chromeApi: ChromeApiLike,
@@ -237,6 +300,9 @@ export function setupBackground(
   });
   chromeApi.downloads.onChanged.addListener((delta) => {
     void handleDownloadChanged(adapter, delta).catch(() => undefined);
+  });
+  chromeApi.runtime?.onMessage?.addListener((message) => {
+    void handleRuntimeMessage(chromeApi, message).catch(() => undefined);
   });
 }
 

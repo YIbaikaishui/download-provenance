@@ -13,6 +13,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         popup: fromHere('./src/popup/index.html'),
+        records: fromHere('./src/records.html'),
         background: fromHere('./src/background/index.ts'),
       },
       output: {

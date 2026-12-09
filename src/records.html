@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN" class="records-page">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>下载记录 · 下载溯源</title>
+  </head>
+  <body class="records-page">
+    <header>
+      <div class="page-head">
+        <h1 class="page-title">下载记录</h1>
+        <span class="page-hint">所有记录只保存在本机浏览器</span>
+      </div>
+      <div id="permission" class="permission" hidden>
+        <span id="permission-text"></span>
+        <button id="permission-button" type="button" hidden>开启页面内提示</button>
+      </div>
+      <input
+        id="search"
+        type="search"
+        placeholder="搜索文件名、网站、标题、备注或标签…"
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <div id="chips" class="chips" aria-label="按域名筛选"></div>
+    </header>
+    <main id="list" aria-live="polite"></main>
+    <footer>
+      <button id="export" type="button">导出 JSON</button>
+      <button id="import" type="button">导入 JSON</button>
+      <span id="status"></span>
+      <input id="file" type="file" accept="application/json,.json" hidden />
+    </footer>
+    <script type="module" src="./records/main.ts"></script>
+  </body>
+</html>

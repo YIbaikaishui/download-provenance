@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { OPEN_RECORDS_MESSAGE_TYPE } from '../src/shared/messages';
 import {
+  TOAST_ACTION_LABEL,
   TOAST_DURATION_MS,
   TOAST_ELEMENT_ID,
   buildToastMessage,
@@ -11,7 +13,12 @@ interface FakeNode {
   textContent: string;
   style: { cssText: string; opacity: string };
   attributes: Record<string, string>;
+  children: FakeNode[];
+  listeners: Record<string, Array<(event?: unknown) => void>>;
   setAttribute(name: string, value: string): void;
+  addEventListener(name: string, callback: (event?: unknown) => void): void;
+  append(child: FakeNode): void;
+  click(): void;
   remove(): void;
 }
 
@@ -36,8 +43,19 @@ function createFakeDom() {
         textContent: '',
         style: { cssText: '', opacity: '' },
         attributes: {},
+        children: [],
+        listeners: {},
         setAttribute(name: string, value: string) {
           node.attributes[name] = value;
+        },
+        addEventListener(name: string, callback: (event?: unknown) => void) {
+          (node.listeners[name] ??= []).push(callback);
+        },
+        append(child: FakeNode) {
+          node.children.push(child);
+        },
+        click() {
+          for (const callback of node.listeners.click ?? []) callback();
         },
         remove() {
           byId.delete(node.id);
@@ -64,17 +82,19 @@ function createFakeDom() {
 
 /** Evaluate the showDownloadToast source the way Chrome would: alone, with
  * only the globals it is allowed to touch supplied as parameters. */
-function loadInjectedToast() {
+function loadInjectedToast(chromeMock?: unknown) {
   const dom = createFakeDom();
   const make = new Function(
     'document',
     'setTimeout',
+    'chrome',
     `return (${showDownloadToast.toString()})`,
   ) as unknown as (
     document: unknown,
     setTimeout: unknown,
+    chrome: unknown,
   ) => typeof showDownloadToast;
-  const fn = make(dom.document, dom.setTimeout);
+  const fn = make(dom.document, dom.setTimeout, chromeMock);
   return { fn, dom };
 }
 
@@ -144,5 +164,54 @@ describe('showDownloadToast (serialized injection function)', () => {
     expect(dom.removed[0].textContent).toBe('first');
     expect(dom.byId.size).toBe(1);
     expect(dom.byId.get(TOAST_ELEMENT_ID)?.textContent).toBe('second');
+  });
+});
+
+describe('toast "查看记录" action', () => {
+  it('embeds the same message type the background listens for', () => {
+    expect(showDownloadToast.toString()).toContain(OPEN_RECORDS_MESSAGE_TYPE);
+  });
+
+  it('appends a clickable button while the toast body stays click-through', () => {
+    const { fn, dom } = loadInjectedToast();
+
+    fn('已记录来源 · invoice.pdf ← acme.com', TOAST_DURATION_MS, TOAST_ELEMENT_ID);
+    const [toast] = dom.appended;
+    expect(toast.children).toHaveLength(1);
+
+    const [action] = toast.children;
+    expect(action.textContent).toBe(TOAST_ACTION_LABEL);
+    expect(action.attributes['aria-label']).toBe('打开下载记录页面');
+    expect(action.style.cssText).toContain('pointer-events: auto');
+    expect(action.style.cssText).toContain('cursor: pointer');
+  });
+
+  it('sends the open-records message and dismisses the toast on click', () => {
+    const sendMessage = vi.fn(() => Promise.resolve(true));
+    const { fn, dom } = loadInjectedToast({ runtime: { sendMessage } });
+
+    fn('已记录来源 · a.zip ← acme.com', TOAST_DURATION_MS, TOAST_ELEMENT_ID);
+    const [toast] = dom.appended;
+    toast.children[0].click();
+
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(sendMessage).toHaveBeenCalledWith({ type: OPEN_RECORDS_MESSAGE_TYPE });
+    expect(dom.removed).toEqual([toast]);
+  });
+
+  it('survives a missing background receiver and a rejected send', () => {
+    const throwing = vi.fn(() => {
+      throw new Error('Extension context invalidated');
+    });
+    const first = loadInjectedToast({ runtime: { sendMessage: throwing } });
+    first.fn('msg', TOAST_DURATION_MS, TOAST_ELEMENT_ID);
+    expect(() => first.dom.appended[0].children[0].click()).not.toThrow();
+    expect(first.dom.removed).toHaveLength(1);
+
+    const rejecting = vi.fn(() => Promise.reject(new Error('No receiving end')));
+    const second = loadInjectedToast({ runtime: { sendMessage: rejecting } });
+    second.fn('msg', TOAST_DURATION_MS, TOAST_ELEMENT_ID);
+    expect(() => second.dom.appended[0].children[0].click()).not.toThrow();
+    expect(rejecting).toHaveBeenCalledTimes(1);
   });
 });
