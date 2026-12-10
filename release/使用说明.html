@@ -1,0 +1,22 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>下载溯源 v0.2.1 · 使用说明</title>
+<style>body{max-width:720px;margin:40px auto;padding:0 20px;font:15px/1.8 -apple-system,"PingFang SC",sans-serif;color:#1c2128}h1{font-size:24px}h2{font-size:18px;margin-top:32px}code{background:#eef2f5;padding:2px 7px;border-radius:5px}ol{padding-left:22px}li{margin:8px 0}</style></head><body>
+<h1>下载溯源 Download Provenance v0.2.1</h1>
+<p>自动记住每个下载文件是从哪个网页下的：来源页、标题、域名、大小、时间，全部只存在本机。</p>
+<h2>安装（3 步）</h2>
+<ol>
+<li>解压 zip 包</li>
+<li>地址栏输入 <code>chrome://extensions</code>（Edge 是 <code>edge://extensions</code>）回车</li>
+<li>开右上角「开发者模式」→「加载已解压的扩展程序」→ 选解压出的文件夹，把图标固定到工具栏</li>
+</ol>
+<h2>怎么用</h2>
+<ol>
+<li><b>开启页内提示</b>：第一次点开扩展弹窗，按引导点「开启页面内提示」授权（只用于在页面右下角显示提示）</li>
+<li><b>下载即提示</b>：每次下载开始，来源页面右下角浮出「已记录来源 · 文件名 ← 域名」，3 秒淡出，全程无感</li>
+<li><b>查记录</b>：点工具栏图标打开弹窗，或按 <code>Alt+Shift+D</code> 打开完整记录页；按文件名 / 网站 / 备注搜索，可加备注和标签，可导出导入 JSON 备份</li>
+</ol>
+<h2>权限说明</h2>
+<p><code>downloads</code>：获知下载开始与文件信息，用于记录。<br><code>tabs</code>：读取当前标签页网址，用于记录来源页。<br>页内提示所需的「读取所有网站」为可选权限，点「开启页面内提示」才申请，可随时在扩展详情页收回。</p>
+<h2>隐私</h2>
+<p>无账号、无后端、无任何网络上报；所有记录只存浏览器本地（上限 2000 条，满自动淘汰最旧）。</p>
+</body></html>

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>下载溯源 · 这个文件当时是从哪个网页下的？</title>
+<style>
+  :root{--bg:#f7f8f9;--surface:#fff;--fg:#16191d;--muted:#5d6672;--line:#e2e6ea;--accent:#0f766e;--accent-soft:#e6f2f0}
+  @media(prefers-color-scheme:dark){:root{--bg:#121417;--surface:#1a1d21;--fg:#e8eaed;--muted:#9aa3ad;--line:#2a2f35;--accent:#2dd4bf;--accent-soft:#13302d}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.75 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+  .wrap{max-width:860px;margin:0 auto;padding:56px 20px 80px}
+  .row{display:flex;align-items:center;gap:14px}
+  .logo{width:52px;height:52px;border-radius:13px}
+  .tag{color:var(--accent);font-weight:650;font-size:12.5px;letter-spacing:.09em}
+  h1{font-size:clamp(26px,5vw,36px);line-height:1.25;letter-spacing:-.015em;margin:10px 0 0;text-wrap:balance}
+  .lede{color:var(--muted);font-size:16.5px;max-width:56ch;margin:14px 0 0}
+  .cta{display:inline-flex;align-items:center;gap:10px;background:var(--accent);color:#fff;text-decoration:none;font-weight:650;border-radius:11px;padding:13px 22px;margin:26px 0 8px}
+  .cta small{font-weight:400;opacity:.85}
+  .alt{color:var(--muted);font-size:13px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin-top:40px}
+  .feat{background:var(--surface);border:1px solid var(--line);border-radius:13px;padding:18px 20px}
+  .feat b{display:block;font-size:15px;margin-bottom:4px}
+  .feat span{color:var(--muted);font-size:13.5px;line-height:1.6}
+  .shot{margin-top:44px;background:var(--surface);border:1px solid var(--line);border-radius:15px;padding:22px}
+  .shot img{max-width:100%;border-radius:9px;border:1px solid var(--line);display:block;margin:0 auto}
+  .cap{color:var(--muted);font-size:13px;margin-top:14px;text-align:center}
+  h2{font-size:19px;margin:48px 0 14px}
+  ol{padding-left:22px;margin:10px 0}
+  li{margin:8px 0}
+  code{background:var(--accent-soft);color:var(--fg);border-radius:5px;padding:2px 7px;font-size:13.5px}
+  .faq dt{font-weight:650;margin-top:18px}
+  .faq dd{color:var(--muted);margin:4px 0 0}
+  footer{color:var(--muted);font-size:12.5px;margin-top:56px;border-top:1px solid var(--line);padding-top:18px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="row"><img class="logo" src="icon.png" alt="下载溯源图标"><div class="tag">CHROME / EDGE 扩展 · 全程本地运行</div></div>
+  <h1>这个文件，当时是从哪个网页下的？</h1>
+  <p class="lede">报告、发票、安装包……下载完就忘了出处，回头翻聊天记录找半天。<strong>下载溯源</strong>把每一次下载的来源页、标题和时间自动记在本地，点一下图标就能查。</p>
+  <a class="cta" href="download-provenance-v0.2.1.zip" download>下载 v0.2.1 <small>zip · 39 KB · 2026-12-10</small></a>
+  <div class="alt">Chrome / Edge / 任何 Chromium 内核浏览器。免费，无需注册。</div>
+
+  <div class="grid">
+    <div class="feat"><b>下载即提示</b><span>下载一开始，来源页右下角浮出「已记录来源 · 文件名 ← 域名」，3 秒淡出，全程无感</span></div>
+    <div class="feat"><b>全页记录，随手可查</b><span>点图标或按 Alt+Shift+D 打开记录页；文件名、网站、备注、标签都能搜</span></div>
+    <div class="feat"><b>一键回到现场</b><span>每条记录都能「打开来源页」跳回当时的网页</span></div>
+    <div class="feat"><b>数据只在你电脑</b><span>无账号、无后端、无上报，可导出 JSON 备份</span></div>
+  </div>
+
+  <div class="shot">
+    <img src="records.png" alt="下载溯源记录页：搜索、来源页直达、备注与标签">
+    <div class="cap">完整记录页：按文件名 / 网站 / 备注搜索，来源页一键直达，可导出 JSON 备份</div>
+  </div>
+
+  <h2>安装（3 步，约 1 分钟）</h2>
+  <ol>
+    <li>解压 zip 包</li>
+    <li>浏览器地址栏输入 <code>chrome://extensions</code>（Edge 是 <code>edge://extensions</code>）回车</li>
+    <li>开右上角「开发者模式」→「加载已解压的扩展程序」→ 选解压出的文件夹。装完把绿色下载图标用图钉固定到工具栏</li>
+  </ol>
+
+  <h2>常见问题</h2>
+  <dl class="faq">
+    <dt>会上传我的数据吗？</dt>
+    <dd>不会。全部记录存在浏览器本地（上限 2000 条，满自动淘汰最旧），插件没有任何网络请求。</dd>
+    <dt>会记录网页内容吗？</dt>
+    <dd>不会，只记网址、标题和下载文件本身的信息，不读页面正文。</dd>
+    <dt>换电脑怎么办？</dt>
+    <dd>记录页「导出 JSON」备份，新电脑「导入 JSON」恢复。</dd>
+  </dl>
+
+  <footer>Download Provenance v0.2.1（新版：页内提示 · 全页记录 · Alt+Shift+D） · Manifest V3 · 开源，源码含完整测试。遇到问题或想要新功能，欢迎反馈。</footer>
+</div>
+</body>
+</html>
