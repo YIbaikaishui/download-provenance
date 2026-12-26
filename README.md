@@ -1,3 +1,5 @@
+<img src="assets/readme/hero.svg" width="100%" alt="Download Provenance: remember where every download came from">
+
 # Download Provenance (MVP)
 
 A local-only Chrome extension that remembers **where every download came from**:
@@ -69,3 +71,12 @@ tests/           Vitest unit tests (mocked chrome API)
   appear as records with an empty domain.
 - No icons/screenshots yet (Chrome shows the default puzzle icon).
 - Import merges by record id; it does not deduplicate by download URL.
+
+## Privacy
+
+Records stay in `chrome.storage.local`. The extension never sends them anywhere:
+no telemetry, no sync, no remote endpoint. Export is a file you choose to create.
+
+## License
+
+MIT — see [LICENSE](./LICENSE).
